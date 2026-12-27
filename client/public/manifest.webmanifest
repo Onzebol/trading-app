@@ -1,0 +1,19 @@
+{
+  "name": "Mesa de Mercado — Aprender Bolsa",
+  "short_name": "Mesa Mercado",
+  "description": "Aplicación educativa para aprender conceptos, velas e indicadores de la bolsa.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#1e40af",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

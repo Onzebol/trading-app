@@ -211,7 +211,13 @@ export async function fetchSearch(
         symbol: q.symbol,
         name: q.name,
         exchange: q.exchange,
-        quoteType: q.symbol.startsWith('^') ? 'INDEX' : 'EQUITY',
+        quoteType: q.symbol.startsWith('^')
+          ? 'INDEX'
+          : q.symbol.endsWith('-USD')
+            ? 'CRYPTOCURRENCY'
+            : q.symbol === 'SPY' || q.symbol === 'GLD'
+              ? 'ETF'
+              : 'EQUITY',
       }));
     return { results };
   }

@@ -1,8 +1,10 @@
 import { Activity, Eye, FlaskConical, HelpCircle, TrendingUp } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { CandlePoint, TimeRange } from '../types';
 import {
+  computeSupportResistance,
   computeVolatilityCone,
+  runDcaSimulation,
   runPredictionLab,
   summarizeTechnicalContext,
   type BacktestResult,
@@ -43,6 +45,8 @@ interface TechnicalPanelProps {
   onToggleBollinger: () => void;
   showVolCone: boolean;
   onToggleVolCone: () => void;
+  showSupportResistance: boolean;
+  onToggleSupportResistance: () => void;
   tutorialMode?: boolean;
   onInspectTerm?: (termId: string) => void;
 }
@@ -56,11 +60,14 @@ export const TechnicalPanel = memo(function TechnicalPanel({
   onToggleBollinger,
   showVolCone,
   onToggleVolCone,
+  showSupportResistance,
+  onToggleSupportResistance,
   tutorialMode,
   onInspectTerm,
 }: TechnicalPanelProps) {
   const summary = useMemo(() => summarizeTechnicalContext(candles), [candles]);
   const cone = useMemo(() => computeVolatilityCone(candles, 10), [candles]);
+  const sr = useMemo(() => computeSupportResistance(candles, 60), [candles]);
 
   if (!summary) {
     return (
@@ -212,6 +219,56 @@ export const TechnicalPanel = memo(function TechnicalPanel({
         </div>
       ) : null}
 
+      {sr ? (
+        <div className="analysis-section">
+          <div className="analysis-section-head">
+            <div>
+              <h3 className="analysis-heading">
+                <HelpLabel
+                  label="Soporte y resistencia recientes (últimas 60 velas)"
+                  termId="soporte-resistencia"
+                  tutorialMode={tutorialMode}
+                  onInspectTerm={onInspectTerm}
+                />
+              </h3>
+              <p className="analysis-desc">
+                El soporte marca el suelo reciente donde entraron compradores; la resistencia, el
+                techo donde el precio encontró frenos.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`btn-secondary ${showSupportResistance ? 'is-cone-on' : ''}`}
+              onClick={onToggleSupportResistance}
+            >
+              <Eye size={14} aria-hidden="true" />
+              <span>{showSupportResistance ? 'Ocultar líneas' : 'Marcar en gráfico'}</span>
+            </button>
+          </div>
+
+          <div className="cone-grid">
+            <div className="cone-card">
+              <span className="cone-badge is-up">Soporte reciente (suelo)</span>
+              <span className="mono cone-range">
+                {formatPrice(sr.support, currency)} {currency}
+              </span>
+              <span className="metric-sub">
+                A -{formatPrice(sr.distToSupportPct)} % del precio actual
+              </span>
+            </div>
+            <div className="cone-card">
+              <span className="cone-badge is-down">Resistencia reciente (techo)</span>
+              <span className="mono cone-range">
+                {formatPrice(sr.resistance, currency)} {currency}
+              </span>
+              <span className="metric-sub">
+                A +{formatPrice(sr.distToResistancePct)} % del precio actual
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="analysis-section">
         <div className="analysis-section-head">
           <h3 className="analysis-heading">
@@ -283,6 +340,7 @@ const STRATEGY_META: Array<{
 ];
 
 interface BacktestPanelProps {
+  candles: CandlePoint[];
   result: BacktestResult;
   strategyId: BacktestStrategyId;
   onStrategyChange: (id: BacktestStrategyId) => void;
@@ -295,7 +353,10 @@ interface BacktestPanelProps {
   onInspectTerm?: (termId: string) => void;
 }
 
+const DCA_AMOUNTS = [50, 100, 250, 500];
+
 export const BacktestPanel = memo(function BacktestPanel({
+  candles,
   result,
   strategyId,
   onStrategyChange,
@@ -307,6 +368,14 @@ export const BacktestPanel = memo(function BacktestPanel({
   tutorialMode,
   onInspectTerm,
 }: BacktestPanelProps) {
+  const [simMode, setSimMode] = useState<'strategies' | 'dca'>('strategies');
+  const [dcaAmount, setDcaAmount] = useState<number>(100);
+
+  const dcaResult = useMemo(
+    () => runDcaSimulation(candles, dcaAmount * 100),
+    [candles, dcaAmount],
+  );
+
   const activeMeta = STRATEGY_META.find((s) => s.id === strategyId) ?? STRATEGY_META[0];
   const beatsBuyHold = result.strategyReturnPct >= result.buyHoldReturnPct;
 
@@ -314,37 +383,157 @@ export const BacktestPanel = memo(function BacktestPanel({
     <div className="analysis-panel">
       <div className="analysis-section">
         <div className="backtest-controls">
-          <div className="segmented" role="group" aria-label="Estrategia a simular">
-            {STRATEGY_META.map((strat) => (
-              <button
-                key={strat.id}
-                type="button"
-                className={`seg-btn ${strategyId === strat.id ? 'is-active' : ''}`}
-                onClick={() => onStrategyChange(strat.id)}
-              >
-                {strat.label}
-              </button>
-            ))}
+          <div className="segmented" role="group" aria-label="Tipo de simulación">
+            <button
+              type="button"
+              className={`seg-btn ${simMode === 'strategies' ? 'is-active' : ''}`}
+              onClick={() => setSimMode('strategies')}
+            >
+              Estrategias técnicas
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${simMode === 'dca' ? 'is-active' : ''}`}
+              onClick={() => setSimMode('dca')}
+            >
+              Inversión periódica (DCA)
+            </button>
           </div>
 
-          <button
-            type="button"
-            className={`btn-secondary ${showMarkers ? 'is-cone-on' : ''}`}
-            onClick={onToggleMarkers}
-          >
-            <Eye size={14} aria-hidden="true" />
-            <span>{showMarkers ? 'Ocultar marcas C/V' : 'Ver marcas en gráfico'}</span>
-          </button>
+          {simMode === 'strategies' ? (
+            <button
+              type="button"
+              className={`btn-secondary ${showMarkers ? 'is-cone-on' : ''}`}
+              onClick={onToggleMarkers}
+            >
+              <Eye size={14} aria-hidden="true" />
+              <span>{showMarkers ? 'Ocultar marcas C/V' : 'Ver marcas en gráfico'}</span>
+            </button>
+          ) : (
+            <div className="toolbar-interval-wrap">
+              <span className="toolbar-label">Aportación</span>
+              <div className="segmented" role="group" aria-label="Importe por aportación periódica">
+                {DCA_AMOUNTS.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    className={`seg-btn ${dcaAmount === amt ? 'is-active' : ''}`}
+                    onClick={() => setDcaAmount(amt)}
+                  >
+                    {amt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
-        <p className="analysis-desc">
-          <strong>Regla:</strong> {activeMeta.rule} Simulación educativa con capital inicial de{' '}
-          <span className="mono">10.000,00 {currency}</span> y{' '}
-          <span className="mono">0,10 %</span> de comisión por compra/venta.
-        </p>
+        {simMode === 'strategies' ? (
+          <>
+            <div className="segmented" role="group" aria-label="Estrategia a simular">
+              {STRATEGY_META.map((strat) => (
+                <button
+                  key={strat.id}
+                  type="button"
+                  className={`seg-btn ${strategyId === strat.id ? 'is-active' : ''}`}
+                  onClick={() => onStrategyChange(strat.id)}
+                >
+                  {strat.label}
+                </button>
+              ))}
+            </div>
+            <p className="analysis-desc">
+              <strong>Regla:</strong> {activeMeta.rule} Simulación educativa con capital inicial de{' '}
+              <span className="mono">10.000,00 {currency}</span> y{' '}
+              <span className="mono">0,10 %</span> de comisión por compra/venta.
+            </p>
+          </>
+        ) : (
+          <p className="analysis-desc">
+            <strong>DCA (Dollar-Cost Averaging):</strong> simula aportar{' '}
+            <span className="mono">
+              {dcaAmount} {currency}
+            </span>{' '}
+            de forma periódica ({dcaResult.contributionsCount} compras) frente a invertir el mismo
+            total de golpe el primer día. Útil para ver cómo las compras periódicas suavizan el
+            precio medio cuando hay volatilidad.
+          </p>
+        )}
       </div>
 
-      {!result.enoughData ? (
+      {simMode === 'dca' ? (
+        !dcaResult.enoughData ? (
+          <p className="empty-hint">
+            Se necesitan más velas para simular aportaciones periódicas. Prueba 6M, 1A o 5A.
+          </p>
+        ) : (
+          <div className="metrics-grid">
+            <div className="metric-cell">
+              <HelpLabel
+                label="Resultado DCA (periódico)"
+                termId="dca"
+                tutorialMode={tutorialMode}
+                onInspectTerm={onInspectTerm}
+              />
+              <span
+                className={`mono metric-value ${
+                  dcaResult.dcaReturnPct >= 0 ? 'is-up' : 'is-down'
+                }`}
+              >
+                {formatSigned(dcaResult.dcaReturnPct, ' %')}
+              </span>
+              <span className="mono metric-sub">
+                Valor: {formatPrice(dcaResult.dcaFinalCents / 100, currency)} {currency}
+              </span>
+            </div>
+
+            <div className="metric-cell">
+              <HelpLabel
+                label="Invertir todo el primer día"
+                termId="dca"
+                tutorialMode={tutorialMode}
+                onInspectTerm={onInspectTerm}
+              />
+              <span
+                className={`mono metric-value ${
+                  dcaResult.lumpSumReturnPct >= 0 ? 'is-up' : 'is-down'
+                }`}
+              >
+                {formatSigned(dcaResult.lumpSumReturnPct, ' %')}
+              </span>
+              <span className="mono metric-sub">
+                Valor: {formatPrice(dcaResult.lumpSumFinalCents / 100, currency)} {currency}
+              </span>
+            </div>
+
+            <div className="metric-cell">
+              <span className="metric-label">Total aportado y precio medio</span>
+              <span className="mono metric-value">
+                {formatPrice(dcaResult.totalInvestedCents / 100, currency)} {currency}
+              </span>
+              <span className="mono metric-sub">
+                Media DCA: {formatPrice(dcaResult.dcaAvgPrice, currency)} vs Día 1:{' '}
+                {formatPrice(dcaResult.lumpSumPrice, currency)}
+              </span>
+            </div>
+
+            <div className="metric-cell">
+              <HelpLabel
+                label="Peor caída (Drawdown)"
+                termId="drawdown"
+                tutorialMode={tutorialMode}
+                onInspectTerm={onInspectTerm}
+              />
+              <span className="mono metric-value is-down">
+                -{formatPrice(dcaResult.dcaMaxDrawdownPct)} %
+              </span>
+              <span className="metric-sub">
+                Todo día 1: -{formatPrice(dcaResult.lumpSumMaxDrawdownPct)} %
+              </span>
+            </div>
+          </div>
+        )
+      ) : !result.enoughData ? (
         <p className="empty-hint">
           No hay suficientes velas en este rango para simular «{activeMeta.label}». Cambia a 6M, 1A
           o usa velas de 4h.

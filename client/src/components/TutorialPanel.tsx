@@ -1,10 +1,12 @@
 import {
+  Award,
   BookOpen,
   ChevronLeft,
   ChevronRight,
   Compass,
   Eye,
   GraduationCap,
+  RotateCcw,
   Search,
   X,
 } from 'lucide-react';
@@ -26,10 +28,11 @@ import {
   type GlossaryCategory,
   type TutorialTarget,
 } from '../data/tutorialContent';
-import type { QuoteSummary } from '../types';
+import type { CandlePoint, QuoteSummary } from '../types';
+import { generateQuizQuestions } from '../utils/quiz';
 import { CandleDiagram } from './CandleDiagram';
 
-export type TutorialTab = 'guide' | 'glossary';
+export type TutorialTab = 'guide' | 'glossary' | 'quiz';
 
 interface TutorialPanelProps {
   tab: TutorialTab;
@@ -41,6 +44,7 @@ interface TutorialPanelProps {
   onFocusTerm: (termId: string | null) => void;
   onHighlightTarget: (target: TutorialTarget | null) => void;
   activeQuote: QuoteSummary | null;
+  candles: CandlePoint[];
   onClose: () => void;
 }
 
@@ -221,17 +225,34 @@ export function TutorialPanel({
   onFocusTerm,
   onHighlightTarget,
   activeQuote,
+  candles,
   onClose,
 }: TutorialPanelProps) {
   const maskId = useId();
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<'todos' | GlossaryCategory>('todos');
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [spotlightRect, setSpotlightRect] = useState<SpotlightRect | null>(null);
   const [viewport, setViewport] = useState<ViewportSize>(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
   }));
   const termRefs = useRef<Map<string, HTMLElement>>(new Map());
+
+  const quizQuestions = useMemo(
+    () => generateQuizQuestions(activeQuote, candles),
+    [activeQuote, candles],
+  );
+
+  // Reset quiz answers when switching active symbol
+  useEffect(() => {
+    setQuizAnswers({});
+  }, [activeQuote?.symbol]);
+
+  const answeredCount = Object.keys(quizAnswers).length;
+  const correctCount = quizQuestions.filter(
+    (q) => quizAnswers[q.id] === q.correctIndex,
+  ).length;
 
   const currentStep = TUTORIAL_STEPS[stepIndex] ?? TUTORIAL_STEPS[0];
   const isFirstStep = stepIndex <= 0;
@@ -500,7 +521,7 @@ export function TutorialPanel({
             onClick={() => onTabChange('guide')}
           >
             <Compass size={14} aria-hidden="true" />
-            <span>Guía de la web</span>
+            <span>Guía</span>
           </button>
           <button
             type="button"
@@ -510,7 +531,20 @@ export function TutorialPanel({
             onClick={() => onTabChange('glossary')}
           >
             <BookOpen size={14} aria-hidden="true" />
-            <span>Glosario de bolsa</span>
+            <span>Glosario</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'quiz'}
+            className={`tutorial-tab ${tab === 'quiz' ? 'is-active' : ''}`}
+            onClick={() => {
+              onHighlightTarget(null);
+              onTabChange('quiz');
+            }}
+          >
+            <Award size={14} aria-hidden="true" />
+            <span>Quiz</span>
           </button>
         </div>
 
@@ -624,7 +658,7 @@ export function TutorialPanel({
               )}
             </div>
           </>
-        ) : (
+        ) : tab === 'glossary' ? (
           <div className="tutorial-body tutorial-glossary-body">
             <div className="glossary-controls">
               <div className="search-box glossary-search">
@@ -712,10 +746,84 @@ export function TutorialPanel({
               </div>
             )}
 
-            <p className="tutorial-disclaimer">
-              Contenido educativo para familiarizarse con conceptos bursátiles. No constituye
-              asesoramiento financiero ni recomendación de inversión.
-            </p>
+          <p className="tutorial-disclaimer">
+            Contenido educativo para familiarizarse con conceptos bursátiles. No constituye
+            asesoramiento financiero ni recomendación de inversión.
+          </p>
+        </div>
+        ) : (
+          <div className="tutorial-body tutorial-quiz-body">
+            <div className="quiz-header">
+              <div>
+                <h3 className="tutorial-step-title">Pon a prueba lo aprendido</h3>
+                <p className="tutorial-paragraph">
+                  Preguntas generadas con los datos actuales de{' '}
+                  <strong className="mono">{activeQuote?.symbol ?? 'la pantalla'}</strong>.
+                </p>
+              </div>
+              <div className="quiz-score-box">
+                <span className="mono quiz-score">
+                  {correctCount}/{quizQuestions.length}
+                </span>
+                {answeredCount > 0 ? (
+                  <button
+                    type="button"
+                    className="glossary-locate-btn"
+                    onClick={() => setQuizAnswers({})}
+                    title="Reiniciar preguntas"
+                  >
+                    <RotateCcw size={12} aria-hidden="true" />
+                    <span>Repetir</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="quiz-list">
+              {quizQuestions.map((q, qIdx) => {
+                const picked = quizAnswers[q.id];
+                const isAnswered = picked != null;
+                return (
+                  <article key={q.id} className="quiz-card">
+                    <p className="quiz-prompt">
+                      <strong>{qIdx + 1}.</strong> {q.prompt}
+                    </p>
+                    <div className="quiz-options">
+                      {q.options.map((opt, optIdx) => {
+                        const isPicked = picked === optIdx;
+                        const isRight = optIdx === q.correctIndex;
+                        let stateClass = '';
+                        if (isAnswered) {
+                          if (isRight) stateClass = 'is-correct';
+                          else if (isPicked) stateClass = 'is-wrong';
+                        }
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            disabled={isAnswered}
+                            className={`quiz-option ${stateClass}`}
+                            onClick={() =>
+                              setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
+                            }
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {isAnswered ? (
+                      <p className="quiz-feedback">
+                        <strong>
+                          {picked === q.correctIndex ? 'Correcto:' : 'Explicación:'}
+                        </strong>{' '}
+                        {q.explanation}
+                      </p>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
       </aside>

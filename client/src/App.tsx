@@ -1,11 +1,15 @@
-import { BookmarkCheck, BookmarkPlus, GraduationCap, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BookmarkCheck, BookmarkPlus, GraduationCap, Moon, RefreshCw, Sun } from 'lucide-react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchHistory, fetchQuote, fetchWatchlist, IS_STATIC_MODE } from './api';
 import { MetricsPanel, type MetricsTab } from './components/MetricsPanel';
 import { PriceChart } from './components/PriceChart';
 import { SearchBar } from './components/SearchBar';
-import { TutorialPanel, type TutorialTab } from './components/TutorialPanel';
+import type { TutorialTab } from './components/TutorialPanel';
 import { Watchlist } from './components/Watchlist';
+
+const TutorialPanel = lazy(() =>
+  import('./components/TutorialPanel').then((m) => ({ default: m.TutorialPanel })),
+);
 import { TUTORIAL_STEPS, type TutorialTarget } from './data/tutorialContent';
 import type {
   CandleInterval,
@@ -17,7 +21,7 @@ import type {
 import { runBacktest, type BacktestStrategyId } from './utils/analysis';
 import { formatMarketState, formatPrice, formatSigned } from './utils/format';
 
-const STORAGE_KEY = 'trading-app:watchlist:v1';
+const STORAGE_KEY = 'trading-app:watchlist:v2';
 const DEFAULT_WATCHLIST = [
   'AAPL',
   'NVDA',
@@ -27,6 +31,9 @@ const DEFAULT_WATCHLIST = [
   'SAN.MC',
   'BBVA.MC',
   '^IBEX',
+  'SPY',
+  'GLD',
+  'BTC-USD',
 ];
 
 const RANGES: Array<{ value: TimeRange; label: string }> = [
@@ -63,9 +70,24 @@ function loadInitialWatchlist(): string[] {
   return DEFAULT_WATCHLIST;
 }
 
+const THEME_KEY = 'trading-app:theme:v1';
+
+function loadInitialTheme(): 'light' | 'dark' {
+  try {
+    const saved = window.localStorage.getItem(THEME_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'light';
+}
+
 export function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
   const [watchlist, setWatchlist] = useState<string[]>(loadInitialWatchlist);
   const [selectedSymbol, setSelectedSymbol] = useState<string>(() => loadInitialWatchlist()[0]);
+  const [compareSymbol, setCompareSymbol] = useState<string>('');
+  const [compareHistory, setCompareHistory] = useState<HistoryResponse | null>(null);
   const [range, setRange] = useState<TimeRange>('6m');
   const [interval, setInterval] = useState<CandleInterval>('auto');
   const [chartMode, setChartMode] = useState<ChartMode>('candles');
@@ -73,6 +95,7 @@ export function App() {
   const [showSma50, setShowSma50] = useState(false);
   const [showBollinger, setShowBollinger] = useState(false);
   const [showVolCone, setShowVolCone] = useState(false);
+  const [showSupportResistance, setShowSupportResistance] = useState(false);
   const [backtestStrategy, setBacktestStrategy] = useState<BacktestStrategyId>('sma-cross');
   const [showBacktestMarkers, setShowBacktestMarkers] = useState(true);
 
@@ -91,6 +114,39 @@ export function App() {
   const [tutorialStep, setTutorialStep] = useState(0);
   const [focusedTermId, setFocusedTermId] = useState<string | null>(null);
   const [glossaryTarget, setGlossaryTarget] = useState<TutorialTarget | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  // Clear comparison if user selects the same symbol as active
+  useEffect(() => {
+    if (compareSymbol && compareSymbol === selectedSymbol) {
+      setCompareSymbol('');
+    }
+  }, [selectedSymbol, compareSymbol]);
+
+  // Fetch comparison symbol history when active
+  useEffect(() => {
+    if (!compareSymbol) {
+      setCompareHistory(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetchHistory(compareSymbol, range, interval, refreshTick > 0, controller.signal)
+      .then((data) => setCompareHistory(data))
+      .catch((err: unknown) => {
+        if ((err as Error).name !== 'AbortError') {
+          setCompareHistory(null);
+        }
+      });
+    return () => controller.abort();
+  }, [compareSymbol, range, interval, refreshTick]);
 
   useEffect(() => {
     try {
@@ -342,6 +398,20 @@ export function App() {
 
           <button
             type="button"
+            className="btn-secondary theme-toggle-btn"
+            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            aria-label={theme === 'light' ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro'}
+            title={theme === 'light' ? 'Tema oscuro' : 'Tema claro'}
+          >
+            {theme === 'light' ? (
+              <Moon size={14} aria-hidden="true" />
+            ) : (
+              <Sun size={14} aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
             className="btn-secondary"
             onClick={handleRefresh}
             disabled={detailLoading}
@@ -535,21 +605,53 @@ export function App() {
                 >
                   Cono vol.
                 </button>
+                <button
+                  type="button"
+                  className={`chip-toggle ${showSupportResistance ? 'is-on-sr' : ''}`}
+                  onClick={() => setShowSupportResistance((v) => !v)}
+                  title="Soporte y resistencia de las últimas 60 velas"
+                >
+                  Sop./Res.
+                </button>
               </div>
+
+              <label className="compare-wrap">
+                <span className="toolbar-label">Comparar</span>
+                <select
+                  className="compare-select"
+                  value={compareSymbol}
+                  onChange={(e) => setCompareSymbol(e.target.value)}
+                  aria-label="Comparar activo en porcentaje"
+                >
+                  <option value="">Ninguno</option>
+                  {watchlist
+                    .filter((sym) => sym !== selectedSymbol)
+                    .map((sym) => (
+                      <option key={sym} value={sym}>
+                        {sym}
+                      </option>
+                    ))}
+                </select>
+              </label>
             </div>
           </div>
 
           <div data-tutorial-target="chart">
             <PriceChart
+              baseSymbol={selectedSymbol}
               candles={candles}
+              compareSymbol={compareSymbol || null}
+              compareCandles={compareHistory?.candles ?? []}
               currency={displayedQuote?.currency ?? history?.currency ?? 'USD'}
               range={range}
               interval={history?.interval}
               mode={chartMode}
+              theme={theme}
               showSma20={showSma20}
               showSma50={showSma50}
               showBollinger={showBollinger}
               showVolCone={showVolCone}
+              showSupportResistance={showSupportResistance}
               tradeMarkers={activeTradeMarkers}
               loading={detailLoading}
             />
@@ -566,6 +668,8 @@ export function App() {
             onToggleBollinger={() => setShowBollinger((v) => !v)}
             showVolCone={showVolCone}
             onToggleVolCone={() => setShowVolCone((v) => !v)}
+            showSupportResistance={showSupportResistance}
+            onToggleSupportResistance={() => setShowSupportResistance((v) => !v)}
             backtestStrategy={backtestStrategy}
             onBacktestStrategyChange={setBacktestStrategy}
             backtestResult={backtestResult}
@@ -584,18 +688,21 @@ export function App() {
       </div>
 
       {tutorialOpen ? (
-        <TutorialPanel
-          tab={tutorialTab}
-          onTabChange={handleTutorialTabChange}
-          stepIndex={tutorialStep}
-          onStepChange={setTutorialStep}
-          activeTarget={activeTutorialTarget}
-          focusedTermId={focusedTermId}
-          onFocusTerm={setFocusedTermId}
-          onHighlightTarget={handleHighlightTarget}
-          activeQuote={displayedQuote}
-          onClose={() => setTutorialOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <TutorialPanel
+            tab={tutorialTab}
+            onTabChange={handleTutorialTabChange}
+            stepIndex={tutorialStep}
+            onStepChange={setTutorialStep}
+            activeTarget={activeTutorialTarget}
+            focusedTermId={focusedTermId}
+            onFocusTerm={setFocusedTermId}
+            onHighlightTarget={handleHighlightTarget}
+            activeQuote={displayedQuote}
+            candles={candles}
+            onClose={() => setTutorialOpen(false)}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

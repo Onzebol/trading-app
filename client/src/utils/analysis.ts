@@ -893,10 +893,241 @@ export function runPredictionLab(candles: CandlePoint[]): PredictionLabResult {
     nextUpProbability,
     verdictLabel,
     verdictBias,
-    outOfSampleAccuracyPct,
+    outOfSampleAccuracyPct: outOfSampleAccuracyPct,
     baselineAlwaysUpPct,
     edgeVsBestBaselinePct,
     testedCandles: tested,
     factors,
+  };
+}
+
+export interface SupportResistanceLevels {
+  support: number;
+  resistance: number;
+  startTime: number;
+  endTime: number;
+  distToSupportPct: number;
+  distToResistancePct: number;
+}
+
+export function computeSupportResistance(
+  candles: CandlePoint[],
+  lookback = 60,
+): SupportResistanceLevels | null {
+  if (candles.length < 5) return null;
+  const slice = candles.slice(-Math.min(lookback, candles.length));
+  let support = Infinity;
+  let resistance = -Infinity;
+  for (const c of slice) {
+    if (c.low < support) support = c.low;
+    if (c.high > resistance) resistance = c.high;
+  }
+  const lastClose = slice[slice.length - 1].close;
+  if (!Number.isFinite(support) || !Number.isFinite(resistance) || lastClose <= 0) {
+    return null;
+  }
+  return {
+    support: round4(support),
+    resistance: round4(resistance),
+    startTime: slice[0].time,
+    endTime: slice[slice.length - 1].time,
+    distToSupportPct: ((lastClose - support) / lastClose) * 100,
+    distToResistancePct: ((resistance - lastClose) / lastClose) * 100,
+  };
+}
+
+export interface ComparisonSeriesResult {
+  basePct: Array<{ time: number; value: number }>;
+  comparePct: Array<{ time: number; value: number }>;
+  baseReturnPct: number;
+  compareReturnPct: number;
+  relativeDiffPct: number;
+  correlation: number | null;
+}
+
+export function computeComparisonSeries(
+  baseCandles: CandlePoint[],
+  compareCandles: CandlePoint[],
+): ComparisonSeriesResult | null {
+  if (baseCandles.length < 3 || compareCandles.length < 3) return null;
+
+  // Align by day key for daily/weekly/monthly or exact timestamp for intraday
+  const baseStep = estimateBarStepSeconds(baseCandles);
+  const useDayKey = baseStep >= 43200;
+  const toKey = (t: number) =>
+    useDayKey ? new Date(t * 1000).toISOString().slice(0, 10) : String(Math.floor(t / 300));
+
+  const compareByKey = new Map<string, CandlePoint>();
+  for (const c of compareCandles) {
+    compareByKey.set(toKey(c.time), c);
+  }
+
+  const aligned: Array<{ time: number; baseClose: number; compClose: number }> = [];
+  for (const b of baseCandles) {
+    const match = compareByKey.get(toKey(b.time));
+    if (match && b.close > 0 && match.close > 0) {
+      aligned.push({ time: b.time, baseClose: b.close, compClose: match.close });
+    }
+  }
+
+  if (aligned.length < 3) return null;
+
+  const base0 = aligned[0].baseClose;
+  const comp0 = aligned[0].compClose;
+
+  const basePct = aligned.map((p) => ({
+    time: p.time,
+    value: round4(((p.baseClose - base0) / base0) * 100),
+  }));
+  const comparePct = aligned.map((p) => ({
+    time: p.time,
+    value: round4(((p.compClose - comp0) / comp0) * 100),
+  }));
+
+  // Compute Pearson correlation of bar-to-bar returns
+  const rA: number[] = [];
+  const rB: number[] = [];
+  for (let i = 1; i < aligned.length; i++) {
+    rA.push(Math.log(aligned[i].baseClose / aligned[i - 1].baseClose));
+    rB.push(Math.log(aligned[i].compClose / aligned[i - 1].compClose));
+  }
+
+  let correlation: number | null = null;
+  if (rA.length >= 5) {
+    const meanA = rA.reduce((s, v) => s + v, 0) / rA.length;
+    const meanB = rB.reduce((s, v) => s + v, 0) / rB.length;
+    let num = 0;
+    let denA = 0;
+    let denB = 0;
+    for (let i = 0; i < rA.length; i++) {
+      const da = rA[i] - meanA;
+      const db = rB[i] - meanB;
+      num += da * db;
+      denA += da * da;
+      denB += db * db;
+    }
+    const denom = Math.sqrt(denA * denB);
+    if (denom > 1e-12) {
+      correlation = Math.max(-1, Math.min(1, num / denom));
+    }
+  }
+
+  const baseReturnPct = basePct[basePct.length - 1].value;
+  const compareReturnPct = comparePct[comparePct.length - 1].value;
+
+  return {
+    basePct,
+    comparePct,
+    baseReturnPct,
+    compareReturnPct,
+    relativeDiffPct: baseReturnPct - compareReturnPct,
+    correlation,
+  };
+}
+
+export interface DcaSimulationResult {
+  enoughData: boolean;
+  contributionCents: number;
+  contributionsCount: number;
+  totalInvestedCents: number;
+  dcaFinalCents: number;
+  dcaReturnPct: number;
+  dcaAvgPrice: number;
+  lumpSumFinalCents: number;
+  lumpSumReturnPct: number;
+  lumpSumPrice: number;
+  dcaMaxDrawdownPct: number;
+  lumpSumMaxDrawdownPct: number;
+}
+
+export function runDcaSimulation(
+  candles: CandlePoint[],
+  contributionCents = 10_000, // 100,00 por aportación
+): DcaSimulationResult {
+  if (candles.length < 6) {
+    return {
+      enoughData: false,
+      contributionCents,
+      contributionsCount: 0,
+      totalInvestedCents: 0,
+      dcaFinalCents: 0,
+      dcaReturnPct: 0,
+      dcaAvgPrice: 0,
+      lumpSumFinalCents: 0,
+      lumpSumReturnPct: 0,
+      lumpSumPrice: 0,
+      dcaMaxDrawdownPct: 0,
+      lumpSumMaxDrawdownPct: 0,
+    };
+  }
+
+  const firstTime = candles[0].time;
+  const lastTime = candles[candles.length - 1].time;
+  const spanDays = (lastTime - firstTime) / 86400;
+
+  // Choose monthly (~30d) cadence when span >= 90 days; otherwise 6 evenly spaced contributions
+  const buyIndices: number[] = [];
+  if (spanDays >= 90) {
+    let nextBuyTime = firstTime;
+    const stepSeconds = 30 * 86400;
+    for (let i = 0; i < candles.length; i++) {
+      if (candles[i].time >= nextBuyTime) {
+        buyIndices.push(i);
+        nextBuyTime = candles[i].time + stepSeconds;
+      }
+    }
+  } else {
+    const targetCount = Math.min(6, candles.length);
+    const step = Math.max(1, Math.floor((candles.length - 1) / (targetCount - 1)));
+    for (let i = 0; i < candles.length && buyIndices.length < targetCount; i += step) {
+      buyIndices.push(i);
+    }
+  }
+
+  const buySet = new Set(buyIndices);
+  const contributionsCount = buyIndices.length;
+  const totalInvestedCents = contributionsCount * contributionCents;
+
+  let dcaShares = 0;
+  let dcaInvestedSoFar = 0;
+  const dcaEquityRatios: number[] = [];
+
+  const lumpSumPrice = candles[0].close;
+  const lumpSumShares = totalInvestedCents / 100 / lumpSumPrice;
+  const lumpEquity: number[] = [];
+
+  for (let i = 0; i < candles.length; i++) {
+    const price = candles[i].close;
+    if (price <= 0) continue;
+
+    if (buySet.has(i)) {
+      dcaShares += contributionCents / 100 / price;
+      dcaInvestedSoFar += contributionCents;
+    }
+
+    const dcaVal = Math.round(dcaShares * price * 100);
+    if (dcaInvestedSoFar > 0) {
+      dcaEquityRatios.push(dcaVal / dcaInvestedSoFar);
+    }
+    lumpEquity.push(Math.round(lumpSumShares * price * 100));
+  }
+
+  const lastPrice = candles[candles.length - 1].close;
+  const dcaFinalCents = Math.round(dcaShares * lastPrice * 100);
+  const lumpSumFinalCents = Math.round(lumpSumShares * lastPrice * 100);
+
+  return {
+    enoughData: true,
+    contributionCents,
+    contributionsCount,
+    totalInvestedCents,
+    dcaFinalCents,
+    dcaReturnPct: ((dcaFinalCents - totalInvestedCents) / totalInvestedCents) * 100,
+    dcaAvgPrice: dcaShares > 0 ? totalInvestedCents / 100 / dcaShares : lastPrice,
+    lumpSumFinalCents,
+    lumpSumReturnPct: ((lumpSumFinalCents - totalInvestedCents) / totalInvestedCents) * 100,
+    lumpSumPrice,
+    dcaMaxDrawdownPct: computeMaxDrawdownPct(dcaEquityRatios),
+    lumpSumMaxDrawdownPct: computeMaxDrawdownPct(lumpEquity),
   };
 }

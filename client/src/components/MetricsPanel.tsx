@@ -1,5 +1,5 @@
 import { Download, HelpCircle } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { Suspense, lazy, memo, useMemo } from 'react';
 import type { TutorialTarget } from '../data/tutorialContent';
 import type { CandlePoint, QuoteSummary, TimeRange } from '../types';
 import type { BacktestResult, BacktestStrategyId } from '../utils/analysis';
@@ -9,7 +9,16 @@ import {
   formatCompact,
   formatPrice,
 } from '../utils/format';
-import { BacktestPanel, PredictionLabPanel, TechnicalPanel } from './AnalysisPanels';
+
+const TechnicalPanel = lazy(() =>
+  import('./AnalysisPanels').then((m) => ({ default: m.TechnicalPanel })),
+);
+const BacktestPanel = lazy(() =>
+  import('./AnalysisPanels').then((m) => ({ default: m.BacktestPanel })),
+);
+const PredictionLabPanel = lazy(() =>
+  import('./AnalysisPanels').then((m) => ({ default: m.PredictionLabPanel })),
+);
 
 export type MetricsTab = 'summary' | 'technical' | 'backtest' | 'prediction' | 'history';
 
@@ -24,6 +33,8 @@ interface MetricsPanelProps {
   onToggleBollinger: () => void;
   showVolCone: boolean;
   onToggleVolCone: () => void;
+  showSupportResistance: boolean;
+  onToggleSupportResistance: () => void;
   backtestStrategy: BacktestStrategyId;
   onBacktestStrategyChange: (id: BacktestStrategyId) => void;
   backtestResult: BacktestResult;
@@ -79,6 +90,8 @@ export const MetricsPanel = memo(function MetricsPanel({
   onToggleBollinger,
   showVolCone,
   onToggleVolCone,
+  showSupportResistance,
+  onToggleSupportResistance,
   backtestStrategy,
   onBacktestStrategyChange,
   backtestResult,
@@ -293,37 +306,46 @@ export const MetricsPanel = memo(function MetricsPanel({
           ) : null}
         </div>
       ) : tab === 'technical' ? (
-        <TechnicalPanel
-          candles={candles}
-          currency={currency}
-          range={range}
-          interval={interval}
-          showBollinger={showBollinger}
-          onToggleBollinger={onToggleBollinger}
-          showVolCone={showVolCone}
-          onToggleVolCone={onToggleVolCone}
-          tutorialMode={tutorialMode}
-          onInspectTerm={onInspectTerm}
-        />
+        <Suspense fallback={<p className="empty-hint">Cargando análisis técnico...</p>}>
+          <TechnicalPanel
+            candles={candles}
+            currency={currency}
+            range={range}
+            interval={interval}
+            showBollinger={showBollinger}
+            onToggleBollinger={onToggleBollinger}
+            showVolCone={showVolCone}
+            onToggleVolCone={onToggleVolCone}
+            showSupportResistance={showSupportResistance}
+            onToggleSupportResistance={onToggleSupportResistance}
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+        </Suspense>
       ) : tab === 'backtest' ? (
-        <BacktestPanel
-          result={backtestResult}
-          strategyId={backtestStrategy}
-          onStrategyChange={onBacktestStrategyChange}
-          showMarkers={showBacktestMarkers}
-          onToggleMarkers={onToggleBacktestMarkers}
-          currency={currency}
-          range={range}
-          interval={interval}
-          tutorialMode={tutorialMode}
-          onInspectTerm={onInspectTerm}
-        />
+        <Suspense fallback={<p className="empty-hint">Cargando simulador...</p>}>
+          <BacktestPanel
+            candles={candles}
+            result={backtestResult}
+            strategyId={backtestStrategy}
+            onStrategyChange={onBacktestStrategyChange}
+            showMarkers={showBacktestMarkers}
+            onToggleMarkers={onToggleBacktestMarkers}
+            currency={currency}
+            range={range}
+            interval={interval}
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+        </Suspense>
       ) : tab === 'prediction' ? (
-        <PredictionLabPanel
-          candles={candles}
-          tutorialMode={tutorialMode}
-          onInspectTerm={onInspectTerm}
-        />
+        <Suspense fallback={<p className="empty-hint">Cargando laboratorio...</p>}>
+          <PredictionLabPanel
+            candles={candles}
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+        </Suspense>
       ) : (
         <div className="history-table-wrap">
           {recentRows.length === 0 ? (

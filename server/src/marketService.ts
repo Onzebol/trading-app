@@ -74,7 +74,7 @@ export function isValidInterval(value: string): value is CandleInterval {
   return VALID_INTERVALS.has(value as CandleInterval);
 }
 
-function aggregateCandlesTo4h(hourlyCandles: CandlePoint[]): CandlePoint[] {
+export function aggregateCandlesTo4h(hourlyCandles: CandlePoint[]): CandlePoint[] {
   const bucketSeconds = 4 * 3600;
   const grouped = new Map<number, CandlePoint>();
 

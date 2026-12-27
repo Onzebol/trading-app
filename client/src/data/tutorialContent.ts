@@ -332,6 +332,49 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
       'En el Laboratorio de predicción verás el acierto real fuera de muestra: comprobarás que con solo precios OHLCV suele rondar el 50–55 %, lo que enseña por qué conviene desconfiar de promesas de «IA que adivina la bolsa».',
     target: 'prediction',
   },
+  {
+    id: 'dca',
+    term: 'Inversión periódica (DCA)',
+    shortLabel: 'DCA (aportación periódica)',
+    category: 'analisis',
+    summary:
+      'Consiste en aportar una cantidad fija de dinero de forma regular (por ejemplo, cada mes) sin intentar adivinar el mejor día para comprar.',
+    example:
+      'Cuando el precio baja, tu cuota compra más participaciones; cuando sube, compra menos. Así suavizas el precio medio frente a invertir todo de golpe el primer día.',
+    target: 'backtest',
+  },
+  {
+    id: 'correlacion',
+    term: 'Correlación y rentabilidad relativa',
+    shortLabel: 'Correlación',
+    category: 'analisis',
+    summary:
+      'La correlación (de -1 a +1) mide si dos activos suelen moverse juntos (+1), al revés (-1) o sin relación (0). La rentabilidad relativa compara cuánto ha subido uno frente a otro desde el mismo punto de partida (0 %).',
+    example:
+      'Usa el selector «Comparar» en la barra del gráfico para enfrentar por ejemplo AAPL contra el ETF del S&P 500 (SPY) o el oro (GLD) y comprobar si se diversifican entre sí.',
+    target: 'toolbar',
+  },
+  {
+    id: 'soporte-resistencia',
+    term: 'Soporte y resistencia',
+    category: 'grafico',
+    summary:
+      'El soporte es una zona de precio donde históricamente han entrado compradores frenando las caídas; la resistencia es el techo donde suelen aparecer vendedores frenando las subidas.',
+    example:
+      'Activa el botón «Sop./Res.» en el gráfico para ver el suelo y el techo de las últimas 60 velas y saber a qué distancia porcentual está el precio actual.',
+    target: 'technical',
+  },
+  {
+    id: 'cripto-materias',
+    term: 'Criptomonedas y materias primas (Oro)',
+    shortLabel: 'Cripto y Oro',
+    category: 'activos',
+    summary:
+      'Además de acciones e índices, en los mercados cotizan activos como el oro (a través de ETFs como GLD) y criptomonedas como Bitcoin (BTC-USD), que opera 24 horas los 7 días de la semana.',
+    example:
+      'Prueba a abrir BTC-USD con velas de 4h para ver cómo genera 6 velas exactas cada día, y compáralo con GLD (oro), que suele tener mucha menor volatilidad.',
+    target: 'watchlist',
+  },
 ];
 
 export const GLOSSARY_BY_ID = new Map<string, GlossaryTerm>(

@@ -13,6 +13,9 @@ const DEFAULT_SYMBOLS = [
   'SAN.MC',
   'BBVA.MC',
   '^IBEX',
+  'SPY',
+  'GLD',
+  'BTC-USD',
 ];
 
 const SERIES_FETCH_PLAN: Array<{
