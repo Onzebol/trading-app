@@ -2,7 +2,7 @@
   "name": "trading-app",
   "version": "0.1.0",
   "private": true,
-  "description": "App básica de visualización de datos bursátiles en TypeScript (Node.js + React)",
+  "description": "Aplicación educativa para aprender términos y gráficos de bolsa en TypeScript (no es una herramienta para hacer trading)",
   "workspaces": [
     "server",
     "client"

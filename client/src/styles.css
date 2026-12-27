@@ -989,6 +989,15 @@ input:focus-visible {
   color: var(--ink-muted);
 }
 
+.app-disclaimer {
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
 /* Technical, Backtest & Prediction Lab panels */
 .analysis-panel {
   display: flex;

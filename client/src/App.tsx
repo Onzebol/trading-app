@@ -575,6 +575,11 @@ export function App() {
             highlightedTarget={activeTutorialTarget}
             onInspectTerm={handleInspectTerm}
           />
+
+          <footer className="app-disclaimer">
+            Herramienta exclusivamente educativa para aprender términos y gráficos de bolsa. No es
+            una aplicación para hacer trading ni constituye asesoramiento financiero.
+          </footer>
         </main>
       </div>
 
