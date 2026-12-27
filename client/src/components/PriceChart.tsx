@@ -5,13 +5,23 @@ import {
   CrosshairMode,
   HistogramSeries,
   LineSeries,
+  LineStyle,
   createChart,
+  createSeriesMarkers,
   type IChartApi,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
+  type SeriesMarker,
+  type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CandlePoint, ChartMode, TimeRange } from '../types';
+import {
+  computeBollingerBands,
+  computeVolatilityCone,
+  type TradeMarker,
+} from '../utils/analysis';
 import {
   computeSMA,
   formatCandleDate,
@@ -29,6 +39,9 @@ interface PriceChartProps {
   mode: ChartMode;
   showSma20: boolean;
   showSma50: boolean;
+  showBollinger: boolean;
+  showVolCone: boolean;
+  tradeMarkers?: TradeMarker[];
   loading: boolean;
 }
 
@@ -46,6 +59,9 @@ const COLORS = {
   areaBottom: 'rgba(30, 64, 175, 0.01)',
   sma20: '#D97706',
   sma50: '#6D28D9',
+  bollinger: '#0284C7',
+  cone68: '#0F766E',
+  cone95: '#94A3B8',
 };
 
 export function PriceChart({
@@ -56,14 +72,17 @@ export function PriceChart({
   mode,
   showSma20,
   showSma50,
+  showBollinger,
+  showVolCone,
+  tradeMarkers = [],
   loading,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<'Candlestick'> | ISeriesApi<'Area'> | null>(null);
+  const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
-  const sma20SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
-  const sma50SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const overlaySeriesRef = useRef<Array<ISeriesApi<'Line'>>>([]);
 
   const [hoveredCandle, setHoveredCandle] = useState<CandlePoint | null>(null);
 
@@ -85,6 +104,14 @@ export function PriceChart({
   const sma50Data = useMemo(
     () => (showSma50 ? computeSMA(candles, 50) : []),
     [candles, showSma50],
+  );
+  const bollingerData = useMemo(
+    () => (showBollinger ? computeBollingerBands(candles, 20, 2) : []),
+    [candles, showBollinger],
+  );
+  const volConeData = useMemo(
+    () => (showVolCone ? computeVolatilityCone(candles, 10) : null),
+    [candles, showVolCone],
   );
 
   // Create chart instance once
@@ -147,18 +174,21 @@ export function PriceChart({
       chart.remove();
       chartRef.current = null;
       mainSeriesRef.current = null;
+      markersPluginRef.current = null;
       volumeSeriesRef.current = null;
-      sma20SeriesRef.current = null;
-      sma50SeriesRef.current = null;
+      overlaySeriesRef.current = [];
     };
   }, []);
 
-  // Update series when data, mode, or overlays change
+  // Update series when data, mode, overlays, or markers change
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
 
-    // Clean previous series cleanly
+    if (markersPluginRef.current) {
+      markersPluginRef.current.detach();
+      markersPluginRef.current = null;
+    }
     if (mainSeriesRef.current) {
       chart.removeSeries(mainSeriesRef.current);
       mainSeriesRef.current = null;
@@ -167,14 +197,10 @@ export function PriceChart({
       chart.removeSeries(volumeSeriesRef.current);
       volumeSeriesRef.current = null;
     }
-    if (sma20SeriesRef.current) {
-      chart.removeSeries(sma20SeriesRef.current);
-      sma20SeriesRef.current = null;
+    for (const overlay of overlaySeriesRef.current) {
+      chart.removeSeries(overlay);
     }
-    if (sma50SeriesRef.current) {
-      chart.removeSeries(sma50SeriesRef.current);
-      sma50SeriesRef.current = null;
-    }
+    overlaySeriesRef.current = [];
 
     const isIntraday = isIntradayInterval(interval, range);
     chart.applyOptions({
@@ -220,6 +246,22 @@ export function PriceChart({
       mainSeriesRef.current = series;
     }
 
+    if (tradeMarkers.length > 0 && mainSeriesRef.current) {
+      const formattedMarkers: SeriesMarker<Time>[] = tradeMarkers
+        .filter((m) => candleByTime.has(m.time))
+        .map((m) => ({
+          time: m.time as UTCTimestamp,
+          position: m.type === 'buy' ? 'belowBar' : 'aboveBar',
+          color: m.type === 'buy' ? COLORS.bull : COLORS.bear,
+          shape: m.type === 'buy' ? 'arrowUp' : 'arrowDown',
+          text: m.type === 'buy' ? 'C' : 'V',
+        }));
+
+      if (formattedMarkers.length > 0) {
+        markersPluginRef.current = createSeriesMarkers(mainSeriesRef.current, formattedMarkers);
+      }
+    }
+
     const volumeSeries = chart.addSeries(HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceScaleId: '',
@@ -236,40 +278,81 @@ export function PriceChart({
     );
     volumeSeriesRef.current = volumeSeries;
 
-    if (showSma20 && sma20Data.length > 0) {
-      const sma20 = chart.addSeries(LineSeries, {
-        color: COLORS.sma20,
-        lineWidth: 2,
+    const addLineOverlay = (
+      data: Array<{ time: number; value: number }>,
+      options: Parameters<IChartApi['addSeries']>[1],
+    ) => {
+      if (data.length === 0) return;
+      const line = chart.addSeries(LineSeries, {
         priceLineVisible: false,
         lastValueVisible: false,
+        crosshairMarkerVisible: false,
+        ...(options as Record<string, unknown>),
       });
-      sma20.setData(
-        sma20Data.map((p) => ({
+      line.setData(
+        data.map((p) => ({
           time: p.time as UTCTimestamp,
           value: p.value,
         })),
       );
-      sma20SeriesRef.current = sma20;
+      overlaySeriesRef.current.push(line);
+    };
+
+    if (showSma20 && sma20Data.length > 0) {
+      addLineOverlay(sma20Data, { color: COLORS.sma20, lineWidth: 2 });
     }
 
     if (showSma50 && sma50Data.length > 0) {
-      const sma50 = chart.addSeries(LineSeries, {
-        color: COLORS.sma50,
-        lineWidth: 2,
-        priceLineVisible: false,
-        lastValueVisible: false,
-      });
-      sma50.setData(
-        sma50Data.map((p) => ({
-          time: p.time as UTCTimestamp,
-          value: p.value,
-        })),
+      addLineOverlay(sma50Data, { color: COLORS.sma50, lineWidth: 2 });
+    }
+
+    if (showBollinger && bollingerData.length > 0) {
+      addLineOverlay(
+        bollingerData.map((b) => ({ time: b.time, value: b.upper })),
+        { color: COLORS.bollinger, lineWidth: 1, lineStyle: LineStyle.Dashed },
       );
-      sma50SeriesRef.current = sma50;
+      addLineOverlay(
+        bollingerData.map((b) => ({ time: b.time, value: b.lower })),
+        { color: COLORS.bollinger, lineWidth: 1, lineStyle: LineStyle.Dashed },
+      );
+    }
+
+    if (showVolCone && volConeData && volConeData.points.length > 1) {
+      addLineOverlay(
+        volConeData.points.map((p) => ({ time: p.time, value: p.upper68 })),
+        { color: COLORS.cone68, lineWidth: 2, lineStyle: LineStyle.Dashed },
+      );
+      addLineOverlay(
+        volConeData.points.map((p) => ({ time: p.time, value: p.lower68 })),
+        { color: COLORS.cone68, lineWidth: 2, lineStyle: LineStyle.Dashed },
+      );
+      addLineOverlay(
+        volConeData.points.map((p) => ({ time: p.time, value: p.upper95 })),
+        { color: COLORS.cone95, lineWidth: 1, lineStyle: LineStyle.Dotted },
+      );
+      addLineOverlay(
+        volConeData.points.map((p) => ({ time: p.time, value: p.lower95 })),
+        { color: COLORS.cone95, lineWidth: 1, lineStyle: LineStyle.Dotted },
+      );
     }
 
     chart.timeScale().fitContent();
-  }, [candles, mode, range, interval, showSma20, showSma50, sma20Data, sma50Data]);
+  }, [
+    candles,
+    candleByTime,
+    mode,
+    range,
+    interval,
+    showSma20,
+    showSma50,
+    showBollinger,
+    showVolCone,
+    sma20Data,
+    sma50Data,
+    bollingerData,
+    volConeData,
+    tradeMarkers,
+  ]);
 
   const activeBar = hoveredCandle ?? (candles.length > 0 ? candles[candles.length - 1] : null);
   const barUp = activeBar ? activeBar.close >= activeBar.open : true;

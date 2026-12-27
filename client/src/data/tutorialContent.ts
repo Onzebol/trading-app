@@ -8,9 +8,12 @@ export type TutorialTarget =
   | 'toolbar'
   | 'chart'
   | 'metrics'
+  | 'technical'
+  | 'backtest'
+  | 'prediction'
   | 'history';
 
-export type GlossaryCategory = 'basicos' | 'grafico' | 'metricas' | 'activos';
+export type GlossaryCategory = 'basicos' | 'grafico' | 'metricas' | 'analisis' | 'activos';
 
 export interface GlossaryTerm {
   id: string;
@@ -41,6 +44,7 @@ export const GLOSSARY_CATEGORIES: Array<{ id: 'todos' | GlossaryCategory; label:
   { id: 'activos', label: 'Tipos de activos' },
   { id: 'grafico', label: 'Gráfico' },
   { id: 'metricas', label: 'Métricas' },
+  { id: 'analisis', label: 'Análisis y lab.' },
 ];
 
 export const GLOSSARY_TERMS: GlossaryTerm[] = [
@@ -244,6 +248,90 @@ export const GLOSSARY_TERMS: GlossaryTerm[] = [
       'Si el punto está muy pegado a la derecha, cotiza cerca de sus máximos del año; si está a la izquierda, está cerca de su punto más bajo del último año.',
     target: 'metrics',
   },
+  {
+    id: 'rsi',
+    term: 'RSI (Índice de Fuerza Relativa)',
+    shortLabel: 'RSI (14)',
+    category: 'analisis',
+    summary:
+      'Indicador de 0 a 100 que mide la velocidad y fuerza de las subidas frente a las bajadas recientes (normalmente en las últimas 14 velas).',
+    example:
+      'Por encima de 70 suele hablarse de «sobrecompra» (ha subido muy rápido y podría descansar); por debajo de 30, de «sobreventa» (ha caído muy fuerte). No es una orden automática: en tendencias fuertes puede quedarse alto bastante tiempo.',
+    target: 'technical',
+  },
+  {
+    id: 'bollinger',
+    term: 'Bandas de Bollinger',
+    category: 'analisis',
+    summary:
+      'Dos líneas situadas por encima y por debajo de la media móvil (SMA 20) que se ensanchan cuando hay nerviosismo y se estrechan cuando el mercado está tranquilo.',
+    example:
+      'Actúan como un canal elástico alrededor del precio. Cuando el precio se pega a la banda superior indica un movimiento muy estirado al alza; cuando las bandas se estrechan mucho, suele avisar de que pronto vendrá un movimiento más brusco.',
+    target: 'technical',
+  },
+  {
+    id: 'volatilidad-atr',
+    term: 'Volatilidad y ATR (14)',
+    shortLabel: 'Volatilidad (ATR)',
+    category: 'analisis',
+    summary:
+      'La volatilidad mide cuánto se mueve el precio en cada periodo. El ATR (Average True Range) calcula la amplitud media de movimiento por vela en dinero y en porcentaje.',
+    example:
+      'Un ATR del 2 % en velas diarias significa que es completamente normal que esa acción suba o baje un 2 % en un solo día. Conocerlo evita asustarse ante movimientos habituales del activo.',
+    target: 'technical',
+  },
+  {
+    id: 'cono-volatilidad',
+    term: 'Cono de volatilidad',
+    category: 'analisis',
+    summary:
+      'Abanico proyectado hacia la derecha del gráfico que estima el rango de precios más probable en las próximas velas según la volatilidad reciente (EWMA).',
+    example:
+      'En bolsa es casi imposible adivinar la dirección, pero la volatilidad sí tiende a agruparse. El cono interior (68 %, ±1σ) muestra el rango habitual y el exterior (95 %, ±2σ) el rango amplio para medir riesgo.',
+    target: 'technical',
+  },
+  {
+    id: 'patrones-velas',
+    term: 'Patrones de velas (Martillo, Doji, Envolvente)',
+    shortLabel: 'Patrones de velas',
+    category: 'analisis',
+    summary:
+      'Formas concretas de una o dos velas que resumen la pelea entre compradores y vendedores en ese instante.',
+    example:
+      'Un «Doji» (cuerpo minúsculo) muestra empate e indecisión; un «Martillo» (mecha inferior larga) muestra que cayó pero entraron compradores a levantarlo; una «Envolvente» ocurre cuando una vela cubre entera a la anterior.',
+    target: 'technical',
+  },
+  {
+    id: 'backtesting',
+    term: 'Backtesting y Buy & Hold',
+    category: 'analisis',
+    summary:
+      'El backtesting consiste en simular una regla automática de compra/venta sobre datos del pasado para ver cómo habría rendido, comparándola contra Buy & Hold (comprar el primer día y no tocar nada).',
+    example:
+      'Muchas reglas que suenan muy bien en teoría pierden dinero tras pagar comisiones o ganan menos que simplemente comprar y mantener. Probarlo en el pasado ayuda a mantener los pies en la tierra.',
+    target: 'backtest',
+  },
+  {
+    id: 'drawdown',
+    term: 'Drawdown (caída máxima)',
+    category: 'analisis',
+    summary:
+      'La mayor pérdida porcentual que sufre una cartera desde un punto máximo hasta el mínimo siguiente antes de volver a recuperarse.',
+    example:
+      'Si tu capital sube a 12.000 € y luego baja a 9.600 €, has sufrido un drawdown del -20 %. Es una de las mejores formas de medir si podrías aguantar psicológicamente una inversión.',
+    target: 'backtest',
+  },
+  {
+    id: 'overfitting',
+    term: 'Sobreajuste (overfitting) y validación walk-forward',
+    shortLabel: 'Overfitting y walk-forward',
+    category: 'analisis',
+    summary:
+      'El sobreajuste ocurre cuando un modelo «memoriza» el ruido del pasado y parece acertar casi siempre, pero falla con datos nuevos. La validación walk-forward entrena solo con el pasado y evalúa en velas futuras no vistas.',
+    example:
+      'En el Laboratorio de predicción verás el acierto real fuera de muestra: comprobarás que con solo precios OHLCV suele rondar el 50–55 %, lo que enseña por qué conviene desconfiar de promesas de «IA que adivina la bolsa».',
+    target: 'prediction',
+  },
 ];
 
 export const GLOSSARY_BY_ID = new Map<string, GlossaryTerm>(
@@ -345,14 +433,47 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     },
   },
   {
+    id: 'step-technical',
+    target: 'technical',
+    title: 'Análisis técnico y cono de volatilidad',
+    subtitle: 'Paso 7 de 10 · Contexto del mercado',
+    explanation:
+      'Esta pestaña traduce el gráfico a indicadores muy usados en bolsa: la tendencia con medias, el RSI (para ver si una subida o bajada está muy estirada), las Bandas de Bollinger, los patrones de velas recientes y el Cono de volatilidad (el rango probable de precios en las próximas 10 velas).',
+    howToUse:
+      'Pulsa «Dibujar cono en gráfico» o el botón «Bollinger» arriba para ver el canal y el abanico de riesgo (68 % y 95 %) directamente sobre las velas. Recuerda que mide riesgo y contexto, no adivina el futuro.',
+    keyTerms: ['rsi', 'bollinger', 'volatilidad-atr', 'cono-volatilidad', 'patrones-velas'],
+  },
+  {
+    id: 'step-backtest',
+    target: 'backtest',
+    title: 'Simular estrategias (Backtesting)',
+    subtitle: 'Paso 8 de 10 · Probar reglas en el pasado',
+    explanation:
+      'Antes de confiar en una regla como «comprar cuando SMA 20 cruza a SMA 50» o «comprar cuando el RSI baja de 30», aquí puedes simularla sobre las velas actuales con 10.000 de capital ficticio y 0,10 % de comisión, comparándola frente a simplemente comprar y mantener (Buy & Hold).',
+    howToUse:
+      'Alterna entre las 3 estrategias y observa las flechas verdes (C) y rojas (V) en el gráfico. Fíjate también en el Drawdown (la peor caída sufrida): ganar mucho no sirve si no puedes aguantar los sustos.',
+    keyTerms: ['backtesting', 'drawdown', 'sma', 'rsi'],
+  },
+  {
+    id: 'step-prediction',
+    target: 'prediction',
+    title: 'Laboratorio de predicción y sus límites',
+    subtitle: 'Paso 9 de 10 · Por qué la bolsa no se adivina',
+    explanation:
+      'Este laboratorio entrena en tu navegador un modelo estadístico sencillo (regresión logística) usando solo datos de velas y lo evalúa de forma honesta (walk-forward) sobre velas futuras que nunca vio durante el entrenamiento.',
+    howToUse:
+      'Mira sobre todo el «Acierto real» y la «Ventaja frente al azar»: verás por ti mismo que, usando solo precios pasados, rondar el 50–55 % es lo normal. Es una vacuna práctica contra el sobreajuste (overfitting) y las falsas promesas.',
+    keyTerms: ['overfitting', 'rsi', 'volumen'],
+  },
+  {
     id: 'step-history',
     target: 'history',
     title: 'Consultar y exportar el histórico',
-    subtitle: 'Paso 7 de 7 · Tabla de velas y CSV',
+    subtitle: 'Paso 10 de 10 · Tabla de velas y CSV',
     explanation:
-      'La pestaña «Histórico de velas» muestra en formato tabla las últimas sesiones del rango que elegiste, ordenadas de la más reciente a la más antigua, con apertura, máximo, mínimo, cierre y volumen.',
+      'La pestaña «Histórico» muestra en formato tabla las últimas velas del rango y temporalidad que elegiste, ordenadas de la más reciente a la más antigua, con apertura, máximo, mínimo, cierre y volumen.',
     howToUse:
-      'Si quieres analizar los precios en Excel o Google Sheets, pulsa «Descargar CSV» para guardar todos los datos del rango actual en tu ordenador. Ya tienes lo necesario para explorar la bolsa con criterio.',
+      'Si quieres analizar los precios en Excel o Google Sheets, pulsa «CSV» para descargar el archivo con los datos actuales. Ya dominas todas las herramientas de la mesa.',
     keyTerms: ['vela', 'apertura', 'cierre-anterior', 'volumen'],
   },
 ];

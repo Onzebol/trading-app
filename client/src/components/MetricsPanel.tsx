@@ -2,14 +2,16 @@ import { Download, HelpCircle } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import type { TutorialTarget } from '../data/tutorialContent';
 import type { CandlePoint, QuoteSummary, TimeRange } from '../types';
+import type { BacktestResult, BacktestStrategyId } from '../utils/analysis';
 import {
   exportCandlesToCsv,
   formatCandleDate,
   formatCompact,
   formatPrice,
 } from '../utils/format';
+import { BacktestPanel, PredictionLabPanel, TechnicalPanel } from './AnalysisPanels';
 
-export type MetricsTab = 'summary' | 'history';
+export type MetricsTab = 'summary' | 'technical' | 'backtest' | 'prediction' | 'history';
 
 interface MetricsPanelProps {
   quote: QuoteSummary | null;
@@ -18,6 +20,15 @@ interface MetricsPanelProps {
   interval?: string;
   tab: MetricsTab;
   onTabChange: (tab: MetricsTab) => void;
+  showBollinger: boolean;
+  onToggleBollinger: () => void;
+  showVolCone: boolean;
+  onToggleVolCone: () => void;
+  backtestStrategy: BacktestStrategyId;
+  onBacktestStrategyChange: (id: BacktestStrategyId) => void;
+  backtestResult: BacktestResult;
+  showBacktestMarkers: boolean;
+  onToggleBacktestMarkers: () => void;
   tutorialMode?: boolean;
   highlightedTarget?: TutorialTarget | null;
   onInspectTerm?: (termId: string) => void;
@@ -64,6 +75,15 @@ export const MetricsPanel = memo(function MetricsPanel({
   interval,
   tab,
   onTabChange,
+  showBollinger,
+  onToggleBollinger,
+  showVolCone,
+  onToggleVolCone,
+  backtestStrategy,
+  onBacktestStrategyChange,
+  backtestResult,
+  showBacktestMarkers,
+  onToggleBacktestMarkers,
   tutorialMode = false,
   highlightedTarget = null,
   onInspectTerm,
@@ -90,13 +110,19 @@ export const MetricsPanel = memo(function MetricsPanel({
 
   const currency = quote?.currency ?? 'USD';
 
-  const isHistoryFocused = highlightedTarget === 'history';
+  const lowerTarget: TutorialTarget =
+    highlightedTarget === 'technical' ||
+    highlightedTarget === 'backtest' ||
+    highlightedTarget === 'prediction' ||
+    highlightedTarget === 'history'
+      ? highlightedTarget
+      : 'metrics';
 
   return (
     <section
       className="lower-pane"
-      data-tutorial-target={isHistoryFocused ? 'history' : 'metrics'}
-      aria-label="Detalle y tabla histórica"
+      data-tutorial-target={lowerTarget}
+      aria-label="Detalle, análisis técnico, simulador y tabla histórica"
     >
       <div className="lower-tabs">
         <div className="tab-group" role="tablist">
@@ -107,7 +133,34 @@ export const MetricsPanel = memo(function MetricsPanel({
             className={`tab-btn ${tab === 'summary' ? 'is-active' : ''}`}
             onClick={() => onTabChange('summary')}
           >
-            Resumen de sesión
+            Resumen
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'technical'}
+            className={`tab-btn ${tab === 'technical' ? 'is-active' : ''}`}
+            onClick={() => onTabChange('technical')}
+          >
+            Análisis técnico
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'backtest'}
+            className={`tab-btn ${tab === 'backtest' ? 'is-active' : ''}`}
+            onClick={() => onTabChange('backtest')}
+          >
+            Backtesting
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'prediction'}
+            className={`tab-btn ${tab === 'prediction' ? 'is-active' : ''}`}
+            onClick={() => onTabChange('prediction')}
+          >
+            Lab. predicción
           </button>
           <button
             type="button"
@@ -116,7 +169,7 @@ export const MetricsPanel = memo(function MetricsPanel({
             className={`tab-btn ${tab === 'history' ? 'is-active' : ''}`}
             onClick={() => onTabChange('history')}
           >
-            Histórico de velas ({candles.length})
+            Histórico ({candles.length})
           </button>
         </div>
 
@@ -129,7 +182,7 @@ export const MetricsPanel = memo(function MetricsPanel({
             onClick={() => exportCandlesToCsv(quote.symbol, range, candles, interval)}
           >
             <Download size={14} aria-hidden="true" />
-            <span>Descargar CSV</span>
+            <span>CSV</span>
           </button>
         ) : null}
       </div>
@@ -239,6 +292,38 @@ export const MetricsPanel = memo(function MetricsPanel({
             </div>
           ) : null}
         </div>
+      ) : tab === 'technical' ? (
+        <TechnicalPanel
+          candles={candles}
+          currency={currency}
+          range={range}
+          interval={interval}
+          showBollinger={showBollinger}
+          onToggleBollinger={onToggleBollinger}
+          showVolCone={showVolCone}
+          onToggleVolCone={onToggleVolCone}
+          tutorialMode={tutorialMode}
+          onInspectTerm={onInspectTerm}
+        />
+      ) : tab === 'backtest' ? (
+        <BacktestPanel
+          result={backtestResult}
+          strategyId={backtestStrategy}
+          onStrategyChange={onBacktestStrategyChange}
+          showMarkers={showBacktestMarkers}
+          onToggleMarkers={onToggleBacktestMarkers}
+          currency={currency}
+          range={range}
+          interval={interval}
+          tutorialMode={tutorialMode}
+          onInspectTerm={onInspectTerm}
+        />
+      ) : tab === 'prediction' ? (
+        <PredictionLabPanel
+          candles={candles}
+          tutorialMode={tutorialMode}
+          onInspectTerm={onInspectTerm}
+        />
       ) : (
         <div className="history-table-wrap">
           {recentRows.length === 0 ? (

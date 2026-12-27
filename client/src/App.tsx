@@ -14,6 +14,7 @@ import type {
   QuoteSummary,
   TimeRange,
 } from './types';
+import { runBacktest, type BacktestStrategyId } from './utils/analysis';
 import { formatMarketState, formatPrice, formatSigned } from './utils/format';
 
 const STORAGE_KEY = 'trading-app:watchlist:v1';
@@ -70,6 +71,10 @@ export function App() {
   const [chartMode, setChartMode] = useState<ChartMode>('candles');
   const [showSma20, setShowSma20] = useState(true);
   const [showSma50, setShowSma50] = useState(false);
+  const [showBollinger, setShowBollinger] = useState(false);
+  const [showVolCone, setShowVolCone] = useState(false);
+  const [backtestStrategy, setBacktestStrategy] = useState<BacktestStrategyId>('sma-cross');
+  const [showBacktestMarkers, setShowBacktestMarkers] = useState(true);
 
   const [watchlistQuotes, setWatchlistQuotes] = useState<QuoteSummary[]>([]);
   const [watchlistLoading, setWatchlistLoading] = useState(true);
@@ -244,6 +249,12 @@ export function App() {
       setMetricsTab('history');
     } else if (activeTutorialTarget === 'metrics') {
       setMetricsTab('summary');
+    } else if (activeTutorialTarget === 'technical') {
+      setMetricsTab('technical');
+    } else if (activeTutorialTarget === 'backtest') {
+      setMetricsTab('backtest');
+    } else if (activeTutorialTarget === 'prediction') {
+      setMetricsTab('prediction');
     }
 
     const raf = window.requestAnimationFrame(() => {
@@ -276,8 +287,26 @@ export function App() {
     setTutorialOpen(true);
     setTutorialTab('glossary');
     setFocusedTermId(termId);
-    setGlossaryTarget('metrics');
-  }, []);
+    setGlossaryTarget(
+      metricsTab === 'technical'
+        ? 'technical'
+        : metricsTab === 'backtest'
+          ? 'backtest'
+          : metricsTab === 'prediction'
+            ? 'prediction'
+            : 'metrics',
+    );
+  }, [metricsTab]);
+
+  const candles = history?.candles ?? [];
+  const backtestResult = useMemo(
+    () => runBacktest(candles, backtestStrategy),
+    [candles, backtestStrategy],
+  );
+  const activeTradeMarkers = useMemo(
+    () => (metricsTab === 'backtest' && showBacktestMarkers ? backtestResult.markers : []),
+    [metricsTab, showBacktestMarkers, backtestResult.markers],
+  );
 
   const handleHighlightTarget = useCallback((target: TutorialTarget | null) => {
     setGlossaryTarget(target);
@@ -475,7 +504,7 @@ export function App() {
                 </button>
               </div>
 
-              <div className="overlay-toggles" role="group" aria-label="Medias móviles">
+              <div className="overlay-toggles" role="group" aria-label="Indicadores sobre el gráfico">
                 <button
                   type="button"
                   className={`chip-toggle ${showSma20 ? 'is-on-sma20' : ''}`}
@@ -490,30 +519,58 @@ export function App() {
                 >
                   SMA 50
                 </button>
+                <button
+                  type="button"
+                  className={`chip-toggle ${showBollinger ? 'is-on-bollinger' : ''}`}
+                  onClick={() => setShowBollinger((v) => !v)}
+                  title="Bandas de Bollinger (±2 desviaciones)"
+                >
+                  Bollinger
+                </button>
+                <button
+                  type="button"
+                  className={`chip-toggle ${showVolCone ? 'is-on-cone' : ''}`}
+                  onClick={() => setShowVolCone((v) => !v)}
+                  title="Cono de rango esperado por volatilidad"
+                >
+                  Cono vol.
+                </button>
               </div>
             </div>
           </div>
 
           <div data-tutorial-target="chart">
             <PriceChart
-              candles={history?.candles ?? []}
+              candles={candles}
               currency={displayedQuote?.currency ?? history?.currency ?? 'USD'}
               range={range}
               interval={history?.interval}
               mode={chartMode}
               showSma20={showSma20}
               showSma50={showSma50}
+              showBollinger={showBollinger}
+              showVolCone={showVolCone}
+              tradeMarkers={activeTradeMarkers}
               loading={detailLoading}
             />
           </div>
 
           <MetricsPanel
             quote={displayedQuote}
-            candles={history?.candles ?? []}
+            candles={candles}
             range={range}
             interval={history?.interval}
             tab={metricsTab}
             onTabChange={setMetricsTab}
+            showBollinger={showBollinger}
+            onToggleBollinger={() => setShowBollinger((v) => !v)}
+            showVolCone={showVolCone}
+            onToggleVolCone={() => setShowVolCone((v) => !v)}
+            backtestStrategy={backtestStrategy}
+            onBacktestStrategyChange={setBacktestStrategy}
+            backtestResult={backtestResult}
+            showBacktestMarkers={showBacktestMarkers}
+            onToggleBacktestMarkers={() => setShowBacktestMarkers((v) => !v)}
             tutorialMode={tutorialOpen}
             highlightedTarget={activeTutorialTarget}
             onInspectTerm={handleInspectTerm}
