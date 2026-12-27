@@ -32,9 +32,41 @@ export function formatCompact(value: number | null | undefined): string {
   return String(Math.round(value));
 }
 
-export function formatCandleDate(unixSeconds: number, range: TimeRange): string {
+export function isIntradayInterval(interval?: string, range?: TimeRange): boolean {
+  if (interval) {
+    return interval === '5m' || interval === '15m' || interval === '1h' || interval === '4h';
+  }
+  return range === '1d' || range === '5d' || range === '1m';
+}
+
+export function formatIntervalLabel(interval?: string): string {
+  switch (interval) {
+    case '5m':
+      return '5 min';
+    case '15m':
+      return '15 min';
+    case '1h':
+      return '1 h';
+    case '4h':
+      return '4 h';
+    case '1d':
+      return '1 día';
+    case '1wk':
+      return '1 sem';
+    case '1mo':
+      return '1 mes';
+    default:
+      return interval ?? '';
+  }
+}
+
+export function formatCandleDate(
+  unixSeconds: number,
+  range: TimeRange,
+  interval?: string,
+): string {
   const date = new Date(unixSeconds * 1000);
-  const isIntraday = range === '1d' || range === '5d' || range === '1m';
+  const isIntraday = isIntradayInterval(interval, range);
   return new Intl.DateTimeFormat('es-ES', {
     day: '2-digit',
     month: 'short',
@@ -82,7 +114,12 @@ export function computeSMA(
   return result;
 }
 
-export function exportCandlesToCsv(symbol: string, range: TimeRange, candles: CandlePoint[]): void {
+export function exportCandlesToCsv(
+  symbol: string,
+  range: TimeRange,
+  candles: CandlePoint[],
+  interval?: string,
+): void {
   const header = 'fecha_utc,apertura,maximo,minimo,cierre,volumen\n';
   const rows = candles
     .map((c) => {
@@ -95,7 +132,8 @@ export function exportCandlesToCsv(symbol: string, range: TimeRange, candles: Ca
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${symbol.replace(/[^A-Z0-9.-]/gi, '_')}_${range}.csv`;
+  const suffix = interval ? `${range}_${interval}` : range;
+  link.download = `${symbol.replace(/[^A-Z0-9.-]/gi, '_')}_${suffix}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

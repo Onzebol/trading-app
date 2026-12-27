@@ -12,12 +12,20 @@ import {
 } from 'lightweight-charts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CandlePoint, ChartMode, TimeRange } from '../types';
-import { computeSMA, formatCandleDate, formatCompact, formatPrice } from '../utils/format';
+import {
+  computeSMA,
+  formatCandleDate,
+  formatCompact,
+  formatIntervalLabel,
+  formatPrice,
+  isIntradayInterval,
+} from '../utils/format';
 
 interface PriceChartProps {
   candles: CandlePoint[];
   currency: string;
   range: TimeRange;
+  interval?: string;
   mode: ChartMode;
   showSma20: boolean;
   showSma50: boolean;
@@ -44,6 +52,7 @@ export function PriceChart({
   candles,
   currency,
   range,
+  interval,
   mode,
   showSma20,
   showSma50,
@@ -167,7 +176,7 @@ export function PriceChart({
       sma50SeriesRef.current = null;
     }
 
-    const isIntraday = range === '1d' || range === '5d' || range === '1m';
+    const isIntraday = isIntradayInterval(interval, range);
     chart.applyOptions({
       timeScale: {
         timeVisible: isIntraday,
@@ -260,7 +269,7 @@ export function PriceChart({
     }
 
     chart.timeScale().fitContent();
-  }, [candles, mode, range, showSma20, showSma50, sma20Data, sma50Data]);
+  }, [candles, mode, range, interval, showSma20, showSma50, sma20Data, sma50Data]);
 
   const activeBar = hoveredCandle ?? (candles.length > 0 ? candles[candles.length - 1] : null);
   const barUp = activeBar ? activeBar.close >= activeBar.open : true;
@@ -270,7 +279,12 @@ export function PriceChart({
       <div className="ohlc-strip" aria-live="polite">
         {activeBar ? (
           <>
-            <span className="ohlc-date">{formatCandleDate(activeBar.time, range)}</span>
+            {interval ? (
+              <span className="ohlc-interval-badge mono" title="Duración de cada vela">
+                Vela {formatIntervalLabel(interval)}
+              </span>
+            ) : null}
+            <span className="ohlc-date">{formatCandleDate(activeBar.time, range, interval)}</span>
             <span className="ohlc-item">
               <span className="ohlc-label">Ap</span>
               <span className="mono">{formatPrice(activeBar.open, currency)}</span>

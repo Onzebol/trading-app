@@ -1,5 +1,9 @@
 export type TimeRange = '1d' | '5d' | '1m' | '3m' | '6m' | '1y' | '5y' | 'max';
 
+export type CandleInterval = 'auto' | '5m' | '15m' | '1h' | '4h' | '1d' | '1wk' | '1mo';
+
+export type ResolvedInterval = Exclude<CandleInterval, 'auto'>;
+
 export interface QuoteSummary {
   symbol: string;
   name: string;

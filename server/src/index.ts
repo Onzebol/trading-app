@@ -7,6 +7,7 @@ import {
   getHistory,
   getQuote,
   getWatchlist,
+  isValidInterval,
   isValidRange,
   searchSymbols,
 } from './marketService.js';
@@ -58,8 +59,10 @@ app.get('/api/history/:symbol', async (req, res) => {
   try {
     const rangeParam = typeof req.query.range === 'string' ? req.query.range : '6m';
     const range = isValidRange(rangeParam) ? rangeParam : '6m';
+    const intervalParam = typeof req.query.interval === 'string' ? req.query.interval : 'auto';
+    const interval = isValidInterval(intervalParam) ? intervalParam : 'auto';
     const forceRefresh = req.query.refresh === '1';
-    const history = await getHistory(req.params.symbol, range, forceRefresh);
+    const history = await getHistory(req.params.symbol, range, forceRefresh, interval);
     res.json(history);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'No se pudo obtener el histórico';

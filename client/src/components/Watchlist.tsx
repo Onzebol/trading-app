@@ -21,7 +21,11 @@ export const Watchlist = memo(function Watchlist({
   onRemove,
 }: WatchlistProps) {
   return (
-    <aside className="watchlist-pane" aria-label="Lista de seguimiento">
+    <aside
+      className="watchlist-pane"
+      data-tutorial-target="watchlist"
+      aria-label="Lista de seguimiento"
+    >
       <div className="watchlist-header">
         <h2 className="pane-title">Lista de seguimiento</h2>
         <span className="watchlist-count mono">{symbols.length}</span>

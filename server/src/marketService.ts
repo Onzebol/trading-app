@@ -1,9 +1,11 @@
 import YahooFinance from 'yahoo-finance2';
 import { TtlCache } from './cache.js';
 import type {
+  CandleInterval,
   CandlePoint,
   HistoryResponse,
   QuoteSummary,
+  ResolvedInterval,
   SearchHit,
   TimeRange,
 } from './types.js';
@@ -21,8 +23,10 @@ const INTRADAY_HISTORY_TTL_MS = 30_000; // 30 seconds
 const DAILY_HISTORY_TTL_MS = 5 * 60_000; // 5 minutes
 const SEARCH_TTL_MS = 10 * 60_000; // 10 minutes
 
+type YahooInterval = '5m' | '15m' | '1h' | '1d' | '1wk' | '1mo';
+
 interface RangeConfig {
-  interval: '5m' | '15m' | '1h' | '1d' | '1wk' | '1mo';
+  interval: YahooInterval;
   lookbackDays: number;
   ttlMs: number;
 }
@@ -38,8 +42,56 @@ const RANGE_CONFIGS: Record<TimeRange, RangeConfig> = {
   max: { interval: '1mo', lookbackDays: 365 * 40, ttlMs: DAILY_HISTORY_TTL_MS },
 };
 
+const VALID_INTERVALS = new Set<CandleInterval>([
+  'auto',
+  '5m',
+  '15m',
+  '1h',
+  '4h',
+  '1d',
+  '1wk',
+  '1mo',
+]);
+
+const INTERVAL_LIMITS: Record<
+  ResolvedInterval,
+  { yahooInterval: YahooInterval; minDays: number; maxDays: number; ttlMs: number }
+> = {
+  '5m': { yahooInterval: '5m', minDays: 2, maxDays: 55, ttlMs: INTRADAY_HISTORY_TTL_MS },
+  '15m': { yahooInterval: '15m', minDays: 5, maxDays: 55, ttlMs: INTRADAY_HISTORY_TTL_MS },
+  '1h': { yahooInterval: '1h', minDays: 5, maxDays: 700, ttlMs: INTRADAY_HISTORY_TTL_MS },
+  '4h': { yahooInterval: '1h', minDays: 14, maxDays: 700, ttlMs: INTRADAY_HISTORY_TTL_MS },
+  '1d': { yahooInterval: '1d', minDays: 30, maxDays: 365 * 40, ttlMs: DAILY_HISTORY_TTL_MS },
+  '1wk': { yahooInterval: '1wk', minDays: 180, maxDays: 365 * 40, ttlMs: DAILY_HISTORY_TTL_MS },
+  '1mo': { yahooInterval: '1mo', minDays: 365, maxDays: 365 * 40, ttlMs: DAILY_HISTORY_TTL_MS },
+};
+
 export function isValidRange(value: string): value is TimeRange {
   return value in RANGE_CONFIGS;
+}
+
+export function isValidInterval(value: string): value is CandleInterval {
+  return VALID_INTERVALS.has(value as CandleInterval);
+}
+
+function aggregateCandlesTo4h(hourlyCandles: CandlePoint[]): CandlePoint[] {
+  const bucketSeconds = 4 * 3600;
+  const grouped = new Map<number, CandlePoint>();
+
+  for (const bar of hourlyCandles) {
+    const bucketKey = Math.floor(bar.time / bucketSeconds);
+    const existing = grouped.get(bucketKey);
+    if (!existing) {
+      grouped.set(bucketKey, { ...bar });
+    } else {
+      existing.high = Math.max(existing.high, bar.high);
+      existing.low = Math.min(existing.low, bar.low);
+      existing.close = bar.close;
+      existing.volume += bar.volume;
+    }
+  }
+
+  return Array.from(grouped.values()).sort((a, b) => a.time - b.time);
 }
 
 export function normalizeSymbol(raw: string): string {
@@ -144,26 +196,35 @@ export async function getHistory(
   rawSymbol: string,
   range: TimeRange,
   forceRefresh = false,
+  requestedInterval: CandleInterval = 'auto',
 ): Promise<HistoryResponse> {
   const symbol = normalizeSymbol(rawSymbol);
   if (!symbol) {
     throw new Error('Símbolo no válido');
   }
 
-  const cacheKey = `${symbol}:${range}`;
+  const config = RANGE_CONFIGS[range];
+  const resolvedInterval: ResolvedInterval =
+    requestedInterval === 'auto' ? config.interval : requestedInterval;
+  const limits = INTERVAL_LIMITS[resolvedInterval];
+
+  const cacheKey = `${symbol}:${range}:${resolvedInterval}`;
   if (!forceRefresh) {
     const cached = historyCache.get(cacheKey);
     if (cached) return cached;
   }
 
-  const config = RANGE_CONFIGS[range];
+  const lookbackDays = Math.max(
+    limits.minDays,
+    Math.min(config.lookbackDays, limits.maxDays),
+  );
   const now = new Date();
-  const period1 = new Date(now.getTime() - config.lookbackDays * 24 * 60 * 60 * 1000);
+  const period1 = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
 
   const chart = await yahooFinance.chart(symbol, {
     period1,
     period2: now,
-    interval: config.interval,
+    interval: limits.yahooInterval,
   });
 
   const byTime = new Map<number, CandlePoint>();
@@ -193,8 +254,16 @@ export async function getHistory(
 
   let candles = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
 
-  // For 1D view, keep only the latest trading session
-  if (range === '1d' && candles.length > 0) {
+  if (resolvedInterval === '4h') {
+    candles = aggregateCandlesTo4h(candles);
+  }
+
+  // For 1D view with short intraday candles, keep only the latest trading session
+  if (
+    range === '1d' &&
+    (resolvedInterval === '5m' || resolvedInterval === '15m') &&
+    candles.length > 0
+  ) {
     const lastDay = new Date(candles[candles.length - 1].time * 1000)
       .toISOString()
       .slice(0, 10);
@@ -209,13 +278,13 @@ export async function getHistory(
   const response: HistoryResponse = {
     symbol: chart.meta?.symbol ?? symbol,
     range,
-    interval: config.interval,
+    interval: resolvedInterval,
     currency: chart.meta?.currency ?? 'USD',
     timezone: chart.meta?.exchangeTimezoneName ?? 'UTC',
     candles,
   };
 
-  historyCache.set(cacheKey, response, config.ttlMs);
+  historyCache.set(cacheKey, response, limits.ttlMs);
   return response;
 }
 

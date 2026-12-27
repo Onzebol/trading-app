@@ -97,7 +97,7 @@ export function SearchBar({ onSelectSymbol }: SearchBarProps) {
   };
 
   return (
-    <div className="search-wrap" ref={containerRef}>
+    <div className="search-wrap" data-tutorial-target="search" ref={containerRef}>
       <div className="search-box">
         <Search size={15} className="search-icon" aria-hidden="true" />
         <input

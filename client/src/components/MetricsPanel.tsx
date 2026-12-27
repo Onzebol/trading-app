@@ -1,5 +1,6 @@
-import { Download } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { Download, HelpCircle } from 'lucide-react';
+import { memo, useMemo } from 'react';
+import type { TutorialTarget } from '../data/tutorialContent';
 import type { CandlePoint, QuoteSummary, TimeRange } from '../types';
 import {
   exportCandlesToCsv,
@@ -8,18 +9,65 @@ import {
   formatPrice,
 } from '../utils/format';
 
+export type MetricsTab = 'summary' | 'history';
+
 interface MetricsPanelProps {
   quote: QuoteSummary | null;
   candles: CandlePoint[];
   range: TimeRange;
+  interval?: string;
+  tab: MetricsTab;
+  onTabChange: (tab: MetricsTab) => void;
+  tutorialMode?: boolean;
+  highlightedTarget?: TutorialTarget | null;
+  onInspectTerm?: (termId: string) => void;
+}
+
+interface MetricCellProps {
+  label: string;
+  value: string;
+  termId: string;
+  tutorialMode?: boolean;
+  onInspectTerm?: (termId: string) => void;
+}
+
+function MetricCell({ label, value, termId, tutorialMode, onInspectTerm }: MetricCellProps) {
+  if (tutorialMode && onInspectTerm) {
+    return (
+      <button
+        type="button"
+        className="metric-cell metric-cell-interactive"
+        onClick={() => onInspectTerm(termId)}
+        title={`Ver qué significa «${label}» en el glosario`}
+      >
+        <span className="metric-label-row">
+          <span className="metric-label">{label}</span>
+          <HelpCircle size={13} className="metric-help-icon" aria-hidden="true" />
+        </span>
+        <span className="mono metric-value">{value}</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="metric-cell">
+      <span className="metric-label">{label}</span>
+      <span className="mono metric-value">{value}</span>
+    </div>
+  );
 }
 
 export const MetricsPanel = memo(function MetricsPanel({
   quote,
   candles,
   range,
+  interval,
+  tab,
+  onTabChange,
+  tutorialMode = false,
+  highlightedTarget = null,
+  onInspectTerm,
 }: MetricsPanelProps) {
-  const [tab, setTab] = useState<'summary' | 'history'>('summary');
 
   const recentRows = useMemo(() => {
     return candles.slice(-30).reverse();
@@ -42,8 +90,14 @@ export const MetricsPanel = memo(function MetricsPanel({
 
   const currency = quote?.currency ?? 'USD';
 
+  const isHistoryFocused = highlightedTarget === 'history';
+
   return (
-    <section className="lower-pane" aria-label="Detalle y tabla histórica">
+    <section
+      className="lower-pane"
+      data-tutorial-target={isHistoryFocused ? 'history' : 'metrics'}
+      aria-label="Detalle y tabla histórica"
+    >
       <div className="lower-tabs">
         <div className="tab-group" role="tablist">
           <button
@@ -51,7 +105,7 @@ export const MetricsPanel = memo(function MetricsPanel({
             role="tab"
             aria-selected={tab === 'summary'}
             className={`tab-btn ${tab === 'summary' ? 'is-active' : ''}`}
-            onClick={() => setTab('summary')}
+            onClick={() => onTabChange('summary')}
           >
             Resumen de sesión
           </button>
@@ -60,7 +114,7 @@ export const MetricsPanel = memo(function MetricsPanel({
             role="tab"
             aria-selected={tab === 'history'}
             className={`tab-btn ${tab === 'history' ? 'is-active' : ''}`}
-            onClick={() => setTab('history')}
+            onClick={() => onTabChange('history')}
           >
             Histórico de velas ({candles.length})
           </button>
@@ -69,8 +123,10 @@ export const MetricsPanel = memo(function MetricsPanel({
         {candles.length > 0 && quote ? (
           <button
             type="button"
-            className="btn-secondary"
-            onClick={() => exportCandlesToCsv(quote.symbol, range, candles)}
+            className="btn-secondary csv-btn"
+            aria-label="Descargar CSV"
+            title="Descargar CSV"
+            onClick={() => exportCandlesToCsv(quote.symbol, range, candles, interval)}
           >
             <Download size={14} aria-hidden="true" />
             <span>Descargar CSV</span>
@@ -80,55 +136,97 @@ export const MetricsPanel = memo(function MetricsPanel({
 
       {tab === 'summary' ? (
         <div className="metrics-grid">
-          <div className="metric-cell">
-            <span className="metric-label">Apertura</span>
-            <span className="mono metric-value">{formatPrice(quote?.open, currency)}</span>
-          </div>
-          <div className="metric-cell">
-            <span className="metric-label">Cierre anterior</span>
-            <span className="mono metric-value">
-              {formatPrice(quote?.previousClose, currency)}
-            </span>
-          </div>
-          <div className="metric-cell">
-            <span className="metric-label">Rango diario</span>
-            <span className="mono metric-value">
-              {quote?.dayLow != null && quote?.dayHigh != null
+          <MetricCell
+            label="Apertura"
+            value={formatPrice(quote?.open, currency)}
+            termId="apertura"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+          <MetricCell
+            label="Cierre anterior"
+            value={formatPrice(quote?.previousClose, currency)}
+            termId="cierre-anterior"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+          <MetricCell
+            label="Rango diario"
+            value={
+              quote?.dayLow != null && quote?.dayHigh != null
                 ? `${formatPrice(quote.dayLow, currency)} – ${formatPrice(quote.dayHigh, currency)}`
-                : '—'}
-            </span>
-          </div>
-          <div className="metric-cell">
-            <span className="metric-label">Volumen</span>
-            <span className="mono metric-value">{formatCompact(quote?.volume)}</span>
-          </div>
-          <div className="metric-cell">
-            <span className="metric-label">Volumen medio</span>
-            <span className="mono metric-value">{formatCompact(quote?.avgVolume)}</span>
-          </div>
-          <div className="metric-cell">
-            <span className="metric-label">Capitalización</span>
-            <span className="mono metric-value">{formatCompact(quote?.marketCap)}</span>
-          </div>
-          <div className="metric-cell">
-            <span className="metric-label">PER (12m)</span>
-            <span className="mono metric-value">
-              {quote?.trailingPE != null ? formatPrice(quote.trailingPE) : '—'}
-            </span>
-          </div>
-          <div className="metric-cell">
-            <span className="metric-label">Rentabilidad dividendo</span>
-            <span className="mono metric-value">
-              {quote?.dividendYield != null
+                : '—'
+            }
+            termId="rango-diario"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+          <MetricCell
+            label="Volumen"
+            value={formatCompact(quote?.volume)}
+            termId="volumen"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+          <MetricCell
+            label="Volumen medio"
+            value={formatCompact(quote?.avgVolume)}
+            termId="volumen"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+          <MetricCell
+            label="Capitalización"
+            value={formatCompact(quote?.marketCap)}
+            termId="capitalizacion"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+          <MetricCell
+            label="PER (12m)"
+            value={quote?.trailingPE != null ? formatPrice(quote.trailingPE) : '—'}
+            termId="per"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
+          <MetricCell
+            label="Rentabilidad dividendo"
+            value={
+              quote?.dividendYield != null
                 ? `${formatPrice(quote.dividendYield * 100)}%`
-                : '—'}
-            </span>
-          </div>
+                : '—'
+            }
+            termId="dividendo"
+            tutorialMode={tutorialMode}
+            onInspectTerm={onInspectTerm}
+          />
 
           {week52Position != null && quote ? (
-            <div className="metric-cell metric-cell-wide">
+            <div
+              className={`metric-cell metric-cell-wide ${
+                tutorialMode && onInspectTerm ? 'metric-cell-wide-interactive' : ''
+              }`}
+              onClick={tutorialMode && onInspectTerm ? () => onInspectTerm('rango-52') : undefined}
+              role={tutorialMode && onInspectTerm ? 'button' : undefined}
+              tabIndex={tutorialMode && onInspectTerm ? 0 : undefined}
+              onKeyDown={
+                tutorialMode && onInspectTerm
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onInspectTerm('rango-52');
+                      }
+                    }
+                  : undefined
+              }
+            >
               <div className="range52-header">
-                <span className="metric-label">Rango 52 semanas</span>
+                <span className="metric-label-row">
+                  <span className="metric-label">Rango 52 semanas</span>
+                  {tutorialMode ? (
+                    <HelpCircle size={13} className="metric-help-icon" aria-hidden="true" />
+                  ) : null}
+                </span>
                 <span className="mono range52-bounds">
                   {formatPrice(quote.fiftyTwoWeekLow, currency)} –{' '}
                   {formatPrice(quote.fiftyTwoWeekHigh, currency)} {currency}
@@ -162,7 +260,7 @@ export const MetricsPanel = memo(function MetricsPanel({
                   const isUp = bar.close >= bar.open;
                   return (
                     <tr key={bar.time}>
-                      <td>{formatCandleDate(bar.time, range)}</td>
+                      <td>{formatCandleDate(bar.time, range, interval)}</td>
                       <td className="num mono">{formatPrice(bar.open, currency)}</td>
                       <td className="num mono">{formatPrice(bar.high, currency)}</td>
                       <td className="num mono">{formatPrice(bar.low, currency)}</td>
